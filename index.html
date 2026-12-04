@@ -25,11 +25,7 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .header h1 { font-size: 16px; margin: 0; text-transform: uppercase; letter-spacing: 0.3px; }
-    .header p { font-size: 12px; margin: 3px 0 0; opacity: 0.85; }
-    .stat-badge {
-      background: rgba(255,255,255,0.18); padding: 6px 10px;
-      border-radius: 8px; text-align: right; font-size: 12px; font-weight: 600; white-space: nowrap;
-    }
+    .header p { font-size: 12px; margin: 3px 0 0; opacity: 0.9; }
     .card {
       background: var(--card); border-radius: 12px; padding: 14px;
       box-shadow: 0 2px 8px rgba(15,23,42,0.06); margin-bottom: 12px;
@@ -62,8 +58,8 @@
     .ALREADY_CHECKED .status-title, .NOT_FOUND .status-title, .ERROR .status-title { color: var(--danger); }
 
     .sync-tag {
-      font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px;
-      background: rgba(255,255,255,0.85); color: #475569;
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+      background: rgba(255,255,255,0.9); color: #334155;
     }
     .time-pill {
       display: inline-block; padding: 4px 10px; border-radius: 6px;
@@ -94,17 +90,16 @@
     <div class="header">
       <div>
         <h1>Điểm danh VCK Euréka 2026</h1>
-        <p id="dbStatus">⏳ Đang tải danh sách thí sinh...</p>
+        <p id="dbStatus">🟢 Sẵn sàng quét mã QR</p>
       </div>
-      <div class="stat-badge" id="statBox">Đã check: --/--</div>
+      <button type="button" class="btn-sync" onclick="syncDatabase(true)">Đồng bộ</button>
     </div>
 
     <div class="card">
       <div id="reader"></div>
       <div class="controls">
         <select id="cameraSelect" title="Chọn camera"></select>
-        <button type="button" class="btn-secondary" onclick="restartCamera()">Đổi Cam</button>
-        <button type="button" class="btn-sync" onclick="syncDatabase(true)">Đồng bộ</button>
+        <button type="button" class="btn-secondary" onclick="restartCamera()">Đổi / Bật lại Cam</button>
       </div>
       <div class="manual-box">
         <input type="text" id="manualInput" placeholder="Nhập mã thẻ (VD: E28001)..." onkeydown="if(event.key==='Enter') submitManual()" />
@@ -126,8 +121,8 @@
     const API_URL = "https://script.google.com/macros/s/AKfycbxow-DmHthnfGrGpic2zyU59LXbx2kSW9sLpOthPulfX0I8wA7PvCPBl1xrMT3ViN3PmA/exec";
 
     let html5QrCode = null;
-    let participantsMap = {}; // Bộ nhớ đệm danh sách thí sinh trên RAM
-    let isDbReady = false;
+    let participantsMap = {};
+    let isDbLoaded = false;
     let lastScannedCode = "";
     let lastScanTimestamp = 0;
 
@@ -137,28 +132,27 @@
       return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} ${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
     }
 
-    function updateStatsUI() {
-      const keys = Object.keys(participantsMap);
-      const total = keys.length;
-      const checked = keys.filter(k => participantsMap[k].checkTime !== "").length;
-      document.getElementById("statBox").innerText = `Đã check: ${checked}/${total}`;
-    }
-
-    // Tải toàn bộ danh sách 1 lần để quét tức thì
+    // Tải danh sách chạy ngầm (không chặn thao tác quét)
     async function syncDatabase(isManual = false) {
       const statusEl = document.getElementById("dbStatus");
-      if (isManual) statusEl.innerText = "⏳ Đang đồng bộ lại dữ liệu...";
+      if (isManual) statusEl.innerText = "⏳ Đang đồng bộ dữ liệu...";
       try {
-        const res = await fetch(`${API_URL}?action=list&t=${Date.now()}`);
+        const res = await fetch(API_URL, {
+          method: "POST",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "list" })
+        });
         const data = await res.json();
         if (data.status === "OK" && data.records) {
           participantsMap = data.records;
-          isDbReady = true;
-          updateStatsUI();
-          statusEl.innerText = "🟢 Sẵn sàng quét tốc độ cao";
+          isDbLoaded = true;
+          statusEl.innerText = `🟢 Đã tải ${Object.keys(participantsMap).length} thẻ (Chế độ nhanh)`;
+        } else {
+          statusEl.innerText = "🟡 Chế độ quét trực tuyến";
         }
       } catch (e) {
-        statusEl.innerText = "⚠️ Lỗi tải danh sách, kiểm tra mạng";
+        statusEl.innerText = "🟡 Chế độ quét trực tuyến";
       }
     }
 
@@ -240,7 +234,9 @@
       try {
         await html5QrCode.start(cameraIdOrConfig, config, onScanSuccess);
         setTimeout(enforceZoom1x, 400);
-      } catch (err) {}
+      } catch (err) {
+        console.error("Camera error:", err);
+      }
     }
 
     async function restartCamera() {
@@ -272,73 +268,88 @@
       const code = String(rawCode || "").trim().toUpperCase();
       if (!code) return;
 
-      // Nếu danh sách chưa kịp tải xong lần đầu, đợi tải xong
-      if (!isDbReady) {
-        await syncDatabase();
-      }
-
-      const person = participantsMap[code];
-
-      // 1. Không tồn tại trong danh sách
-      if (!person) {
-        renderResult({
-          status: "NOT_FOUND",
-          message: `Không tìm thấy mã số thẻ '${code}' trong danh sách.`
-        });
-        return;
-      }
-
-      // 2. Đã check-in trước đó (kiểm tra tức thì trên RAM)
-      if (person.checkTime !== "") {
-        renderResult({
-          status: "ALREADY_CHECKED",
-          message: "CẢNH BÁO: Thẻ này đã được điểm danh trước đó!",
-          checkTime: person.checkTime,
-          info: person,
-          syncStatus: "Đã lưu trên Sheet"
-        });
-        return;
-      }
-
-      // 3. Hợp lệ -> Hiển thị kết quả NGAY LẬP TỨC (0ms) và gửi ghi ngầm lên Google Sheets
       const nowStr = formatNowVN();
-      person.checkTime = nowStr;
-      updateStatsUI();
 
-      renderResult({
-        status: "SUCCESS",
-        message: "Điểm danh thành công!",
-        checkTime: nowStr,
-        info: person,
-        syncStatus: "⏳ Đang lưu Sheet..."
-      });
+      // TRƯỜNG HỢP A: Đã có dữ liệu trong RAM -> Hiển thị tức thì 0ms
+      if (isDbLoaded) {
+        const person = participantsMap[code];
+        if (!person) {
+          renderResult({
+            status: "NOT_FOUND",
+            message: `Không tìm thấy mã số thẻ '${code}' trong danh sách.`
+          });
+          return;
+        }
 
-      // Đồng bộ ngầm lên Google Sheets
+        if (person.checkTime !== "") {
+          renderResult({
+            status: "ALREADY_CHECKED",
+            message: "CẢNH BÁO: Thẻ này đã được điểm danh trước đó!",
+            checkTime: person.checkTime,
+            info: person,
+            syncStatus: "Đã lưu Sheet"
+          });
+          return;
+        }
+
+        person.checkTime = nowStr;
+        renderResult({
+          status: "SUCCESS",
+          message: "Điểm danh thành công!",
+          checkTime: nowStr,
+          info: person,
+          syncStatus: "⏳ Đang lưu..."
+        });
+      } else {
+        // TRƯỜNG HỢP B: Chưa tải xong RAM -> Hiện trạng thái đang kiểm tra trực tuyến
+        const box = document.getElementById("resultBox");
+        box.className = "card result-box show SUCCESS";
+        document.getElementById("resTitle").innerText = `⏳ Đang kiểm tra mã ${code}...`;
+        document.getElementById("syncTag").innerText = "Trực tuyến";
+        document.getElementById("resTime").style.display = "none";
+        document.getElementById("resDetails").innerHTML = "";
+      }
+
+      // Gửi dữ liệu lên Google Sheets
       try {
         const response = await fetch(API_URL, {
           method: "POST",
+          redirect: "follow",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({ code: code, checkTime: nowStr })
         });
         const serverRes = await response.json();
 
-        if (serverRes.status === "ALREADY_CHECKED") {
-          // Trường hợp máy khác vừa quét thẻ này trước vài giây
-          person.checkTime = serverRes.checkTime;
+        if (serverRes.status === "SUCCESS") {
+          if (serverRes.info) {
+            participantsMap[code] = { ...serverRes.info, checkTime: serverRes.checkTime };
+          }
+          renderResult({
+            status: "SUCCESS",
+            message: "Điểm danh thành công!",
+            checkTime: serverRes.checkTime,
+            info: serverRes.info || participantsMap[code],
+            syncStatus: "✓ Đã lưu Sheet"
+          });
+        } else if (serverRes.status === "ALREADY_CHECKED") {
+          if (serverRes.info) {
+            participantsMap[code] = { ...serverRes.info, checkTime: serverRes.checkTime };
+          }
           renderResult({
             status: "ALREADY_CHECKED",
-            message: "CẢNH BÁO: Máy khác vừa check thẻ này trước đó!",
+            message: "CẢNH BÁO: Thẻ này đã được điểm danh trước đó!",
             checkTime: serverRes.checkTime,
-            info: person,
+            info: serverRes.info || participantsMap[code],
             syncStatus: "Đã đồng bộ"
           });
-        } else if (serverRes.status === "SUCCESS") {
-          document.getElementById("syncTag").innerText = "✓ Đã lưu Sheet";
         } else {
-          document.getElementById("syncTag").innerText = "⚠️ Lỗi lưu Sheet";
+          renderResult({
+            status: "NOT_FOUND",
+            message: serverRes.message || `Không tìm thấy mã thẻ '${code}'.`
+          });
         }
       } catch (err) {
-        document.getElementById("syncTag").innerText = "⚠️ Mất mạng - chưa lưu";
+        document.getElementById("syncTag").innerText = "⚠️ Lỗi mạng";
       }
     }
 
@@ -373,6 +384,8 @@
       }
 
       const info = res.info;
+      if (!info) return;
+
       const topicHtml = info.topics && info.topics.length > 0
         ? info.topics.map(t => `<span class="topic-tag">${t}</span>`).join("")
         : "<i>Chưa gán mã đề tài</i>";
@@ -408,8 +421,7 @@
     window.onload = function() {
       initCamera();
       syncDatabase();
-      // Tự động đồng bộ ngầm mỗi 30 giây nếu dùng nhiều máy quét cùng lúc
-      setInterval(() => syncDatabase(false), 30000);
+      setInterval(() => syncDatabase(false), 25000);
     };
   </script>
 </body>
