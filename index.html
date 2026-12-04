@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Điểm danh VCK Euréka 2026</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #0f4c81;
+      --success: #15803d;
+      --success-bg: #dcfce7;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 12px; background: var(--bg); color: #0f172a; }
+    .container { max-width: 540px; margin: 0 auto; }
+    .header {
+      background: var(--primary); color: #fff; padding: 14px 16px;
+      border-radius: 12px; margin-bottom: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .header h1 { font-size: 16px; margin: 0; text-transform: uppercase; letter-spacing: 0.3px; }
+    .header p { font-size: 12px; margin: 3px 0 0; opacity: 0.85; }
+    .stat-badge {
+      background: rgba(255,255,255,0.18); padding: 6px 10px;
+      border-radius: 8px; text-align: right; font-size: 12px; font-weight: 600;
+    }
+    .card {
+      background: var(--card); border-radius: 12px; padding: 14px;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.06); margin-bottom: 12px;
+    }
+    #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #000; min-height: 260px; }
+    .controls { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    select, input {
+      padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px;
+      font-size: 14px; outline: none; background: #fff;
+    }
+    select { flex: 1; min-width: 180px; }
+    .manual-box { display: flex; gap: 8px; margin-top: 10px; }
+    .manual-box input { flex: 1; text-transform: uppercase; font-weight: 600; }
+    button {
+      padding: 10px 16px; border: none; border-radius: 8px; font-size: 14px;
+      font-weight: 600; cursor: pointer; background: var(--primary); color: #fff;
+    }
+    .btn-secondary { background: #475569; }
+
+    .result-box { display: none; border-left: 6px solid transparent; animation: fadeIn 0.2s ease; }
+    .result-box.show { display: block; }
+    .result-box.SUCCESS { background: var(--success-bg); border-left-color: var(--success); }
+    .result-box.ALREADY_CHECKED { background: var(--warn-bg); border-left-color: var(--danger); }
+    .result-box.NOT_FOUND, .result-box.ERROR { background: var(--danger-bg); border-left-color: var(--danger); }
+
+    .status-title { font-size: 16px; font-weight: 700; margin: 0 0 6px; }
+    .SUCCESS .status-title { color: var(--success); }
+    .ALREADY_CHECKED .status-title, .NOT_FOUND .status-title, .ERROR .status-title { color: var(--danger); }
+
+    .time-pill {
+      display: inline-block; padding: 4px 10px; border-radius: 6px;
+      font-size: 13px; font-weight: 600; margin-bottom: 10px;
+      background: rgba(255,255,255,0.85); color: #1e293b;
+    }
+    .info-grid {
+      background: #fff; border-radius: 8px; padding: 10px 12px;
+      display: grid; gap: 8px; font-size: 14px;
+    }
+    .info-row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed #e2e8f0; padding-bottom: 6px; }
+    .info-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .info-label { color: #64748b; font-size: 13px; white-space: nowrap; }
+    .info-val { font-weight: 600; text-align: right; color: #0f172a; }
+    .topic-tag {
+      display: inline-block; background: #e0f2fe; color: #0369a1;
+      padding: 2px 8px; border-radius: 5px; font-size: 13px; font-weight: 700; margin: 2px 0 2px 4px;
+    }
+    .loading-bar { display: none; text-align: center; padding: 10px; font-weight: 600; color: var(--primary); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>Điểm danh VCK Euréka 2026</h1>
+        <p>Quét mã QR trên thẻ đeo thí sinh</p>
+      </div>
+      <div class="stat-badge" id="statBox">Đã check: --/--</div>
+    </div>
+
+    <div class="card">
+      <div id="reader"></div>
+      <div class="controls">
+        <select id="cameraSelect" title="Chọn camera"></select>
+        <button type="button" class="btn-secondary" onclick="restartCamera()">Đổi / Bật lại Cam</button>
+      </div>
+      <div class="manual-box">
+        <input type="text" id="manualInput" placeholder="Nhập mã thẻ (VD: E28001)..." onkeydown="if(event.key==='Enter') submitManual()" />
+        <button type="button" onclick="submitManual()">Check</button>
+      </div>
+    </div>
+
+    <div class="card loading-bar" id="loadingBar">⏳ Đang kiểm tra và đồng bộ dữ liệu...</div>
+
+    <div class="card result-box" id="resultBox">
+      <div class="status-title" id="resTitle"></div>
+      <div class="time-pill" id="resTime"></div>
+      <div class="info-grid" id="resDetails"></div>
+    </div>
+  </div>
+
+  <script>
+    // DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA BẠN VÀO ĐÂY
+    const API_URL = "https://script.google.com/macros/s/AKfycbxow-DmHthnfGrGpic2zyU59LXbx2kSW9sLpOthPulfX0I8wA7PvCPBl1xrMT3ViN3PmA/exec";
+
+    let html5QrCode = null;
+    let isProcessing = false;
+    let lastScannedCode = "";
+    let lastScanTimestamp = 0;
+
+    function playBeep(type) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === "SUCCESS") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.25, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.22);
+        } else {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(240, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.45);
+        }
+      } catch (e) {}
+    }
+
+    function pickDefault1xBackCamera(devices) {
+      if (!devices || devices.length === 0) return null;
+      const backCams = devices.filter(d => /back|rear|environment|sau/i.test(d.label));
+      const pool = backCams.length > 0 ? backCams : devices;
+      const standard1x = pool.find(d => !/ultra|wide|0\.5|0,5|tele|macro|depth/i.test(d.label));
+      return (standard1x || pool[0]).id;
+    }
+
+    async function enforceZoom1x() {
+      try {
+        const videoElem = document.querySelector("#reader video");
+        if (!videoElem || !videoElem.srcObject) return;
+        const track = videoElem.srcObject.getVideoTracks()[0];
+        if (!track || !track.getCapabilities) return;
+        const caps = track.getCapabilities();
+        if (caps.zoom) {
+          const targetZoom = Math.min(Math.max(1.0, caps.zoom.min), caps.zoom.max);
+          await track.applyConstraints({ advanced: [{ zoom: targetZoom }] });
+        }
+      } catch (e) {}
+    }
+
+    async function initCamera() {
+      html5QrCode = new Html5Qrcode("reader");
+      try {
+        const devices = await Html5Qrcode.getCameras();
+        const select = document.getElementById("cameraSelect");
+        select.innerHTML = "";
+
+        devices.forEach((cam, idx) => {
+          const opt = document.createElement("option");
+          opt.value = cam.id;
+          opt.text = cam.label || `Camera ${idx + 1}`;
+          select.appendChild(opt);
+        });
+
+        const defaultCamId = pickDefault1xBackCamera(devices);
+        if (defaultCamId) {
+          select.value = defaultCamId;
+          await startScanning(defaultCamId);
+        } else {
+          await startScanning({ facingMode: { exact: "environment" } });
+        }
+      } catch (err) {
+        await startScanning({ facingMode: "environment" });
+      }
+    }
+
+    async function startScanning(cameraIdOrConfig) {
+      const config = { fps: 12, qrbox: { width: 230, height: 230 }, aspectRatio: 1.0 };
+      try {
+        await html5QrCode.start(cameraIdOrConfig, config, onScanSuccess);
+        setTimeout(enforceZoom1x, 400);
+      } catch (err) {}
+    }
+
+    async function restartCamera() {
+      if (!html5QrCode) return;
+      try {
+        if (html5QrCode.isScanning) await html5QrCode.stop();
+      } catch (e) {}
+      const selectedId = document.getElementById("cameraSelect").value;
+      await startScanning(selectedId || { facingMode: "environment" });
+    }
+
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (isProcessing || (decodedText === lastScannedCode && now - lastScanTimestamp < 3000)) return;
+      lastScannedCode = decodedText;
+      lastScanTimestamp = now;
+      processCheckIn(decodedText);
+    }
+
+    function submitManual() {
+      const input = document.getElementById("manualInput");
+      const val = input.value.trim();
+      if (!val || isProcessing) return;
+      input.value = "";
+      processCheckIn(val);
+    }
+
+    async function processCheckIn(code) {
+      isProcessing = true;
+      document.getElementById("loadingBar").style.display = "block";
+
+      try {
+        // Dùng text/plain để tránh lỗi CORS preflight trên trình duyệt khi gọi Apps Script
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ code: code })
+        });
+        const res = await response.json();
+        renderResult(res);
+      } catch (err) {
+        isProcessing = false;
+        document.getElementById("loadingBar").style.display = "none";
+        alert("Lỗi kết nối máy chủ: " + err.message);
+      }
+    }
+
+    function renderResult(res) {
+      isProcessing = false;
+      document.getElementById("loadingBar").style.display = "none";
+
+      if (res.stats) {
+        document.getElementById("statBox").innerText = `Đã check: ${res.stats.checked}/${res.stats.total}`;
+      }
+
+      const box = document.getElementById("resultBox");
+      const title = document.getElementById("resTitle");
+      const timePill = document.getElementById("resTime");
+      const details = document.getElementById("resDetails");
+
+      box.className = "card result-box show " + res.status;
+
+      if (res.status === "SUCCESS") {
+        playBeep("SUCCESS");
+        if (navigator.vibrate) navigator.vibrate(120);
+        title.innerText = "✅ " + res.message;
+        timePill.style.display = "inline-block";
+        timePill.innerText = "Thời gian check-in: " + res.checkTime;
+      } else if (res.status === "ALREADY_CHECKED") {
+        playBeep("WARN");
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        title.innerText = "⚠️ " + res.message;
+        timePill.style.display = "inline-block";
+        timePill.innerText = "Đã check-in lúc: " + res.checkTime;
+      } else {
+        playBeep("WARN");
+        title.innerText = "❌ " + res.message;
+        timePill.style.display = "none";
+        details.innerHTML = "";
+        return;
+      }
+
+      const info = res.info;
+      const topicHtml = info.topics.length > 0
+        ? info.topics.map(t => `<span class="topic-tag">${t}</span>`).join("")
+        : "<i>Chưa gán mã đề tài</i>";
+
+      details.innerHTML = `
+        <div class="info-row">
+          <span class="info-label">Mã số thẻ</span>
+          <span class="info-val" style="color:#0f4c81; font-size:16px;">${info.cardCode}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Họ và tên</span>
+          <span class="info-val">${info.name} ${info.role ? `(${info.role})` : ""}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Lĩnh vực</span>
+          <span class="info-val">${info.field}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Đơn vị</span>
+          <span class="info-val">${info.unit}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Mã đề tài</span>
+          <span class="info-val">${topicHtml}</span>
+        </div>
+      `;
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch(`${API_URL}?action=stats`);
+        const data = await res.json();
+        if (data.total !== undefined) {
+          document.getElementById("statBox").innerText = `Đã check: ${data.checked}/${data.total}`;
+        }
+      } catch (e) {}
+    }
+
+    window.onload = function() {
+      initCamera();
+      loadStats();
+    };
+  </script>
+</body>
+</html>
